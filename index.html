@@ -230,20 +230,34 @@
       gap: 4px;
     }
 
+    @media (max-width: 500px) {
+      .board-75 { grid-template-columns: repeat(10, 1fr); }
+    }
+
     .board-cell {
       aspect-ratio: 1;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 0.8rem;
+      font-size: 0.85rem;
       font-weight: 700;
       background: var(--bg);
-      border-radius: 4px;
-      color: #94a3b8;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: #475569;
+      cursor: pointer;
+      user-select: none;
+      transition: all 0.12s;
+    }
+
+    .board-cell:hover {
+      border-color: var(--primary);
+      background: #eff6ff;
     }
 
     .board-cell.called {
       background: var(--accent);
+      border-color: var(--accent);
       color: white;
     }
 
@@ -510,7 +524,7 @@
     </div>
 
     <div class="panel">
-      <h2>2. Tómbola de Balotas</h2>
+      <h2>2. Tómbola y Tablero de Control</h2>
       <div class="caller-grid">
         <div class="current-ball-box">
           <div class="ball-display">
@@ -530,7 +544,9 @@
           <button class="btn-outline" style="width: 100%; font-size: 0.85rem;" onclick="resetCaller()">Reiniciar Tómbola</button>
         </div>
         <div>
-          <p style="font-size: 0.85rem; font-weight: 700; margin-bottom: 8px; color: #475569;">Tablero de Control (B - I - N - G - O)</p>
+          <p style="font-size: 0.85rem; font-weight: 700; margin-bottom: 8px; color: #475569;">
+            Tablero de Control (Haz clic en cualquier número para marcarlo o desmarcarlo)
+          </p>
           <div class="board-75" id="master-board"></div>
         </div>
       </div>
@@ -690,7 +706,6 @@
       document.getElementById('player-view').classList.remove('hidden');
       document.getElementById('header-subtitle').textContent = `Jugador: ${name} (${count} ${count === 1 ? 'cartón' : 'cartones'})`;
 
-      // Renderizar indicador de figura
       const pattern = PATTERNS[patternKey] || PATTERNS.linea;
       document.getElementById('pattern-title').textContent = `Figura: ${pattern.title}`;
       document.getElementById('pattern-desc').textContent = pattern.desc;
@@ -774,8 +789,6 @@
     function toggleNumberAcrossCards(num) {
       const matchingCells = document.querySelectorAll(`.cell[data-number="${num}"]`);
       const quickBtn = document.querySelector(`.p-board-btn[data-num="${num}"]`);
-      
-      // Si el botón rápido ya está seleccionado, desmarcamos; si no, marcamos
       const shouldMark = quickBtn ? !quickBtn.classList.contains('selected') : true;
 
       if (quickBtn) {
@@ -795,7 +808,6 @@
       const feedback = document.getElementById('auto-mark-feedback');
       const rawText = input.value;
 
-      // Extraer todos los números válidos entre 1 y 75
       const matches = rawText.match(/\d+/g);
       if (!matches) {
         feedback.textContent = '⚠️ Escribe al menos un número válido entre 1 y 75.';
@@ -831,7 +843,6 @@
     }
 
     function syncQuickBoardState() {
-      // Resalta en el tablero rápido los números que ya están marcados en los cartones
       document.querySelectorAll('.p-board-btn').forEach(btn => {
         const num = btn.dataset.num;
         const cells = document.querySelectorAll(`.cell[data-number="${num}"]`);
@@ -944,6 +955,18 @@
       return 'O';
     }
 
+    function toggleMasterBall(num) {
+      const index = calledBalls.indexOf(num);
+      if (index === -1) {
+        calledBalls.push(num);
+      } else {
+        calledBalls.splice(index, 1);
+      }
+      localStorage.setItem('bingo_called_balls', JSON.stringify(calledBalls));
+      renderMasterBoard();
+      updateLastBallDisplay();
+    }
+
     function renderMasterBoard() {
       const board = document.getElementById('master-board');
       board.innerHTML = '';
@@ -952,6 +975,7 @@
         cell.className = 'board-cell' + (calledBalls.includes(i) ? ' called' : '');
         cell.textContent = i;
         cell.id = `master-cell-${i}`;
+        cell.onclick = () => toggleMasterBall(i);
         board.appendChild(cell);
       }
       document.getElementById('balls-count').textContent = `Balotas sacadas: ${calledBalls.length} / 75`;
