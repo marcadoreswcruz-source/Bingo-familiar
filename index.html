@@ -71,7 +71,8 @@
     .btn-primary:hover { background: var(--primary-dark); }
     .btn-success { background: var(--success); color: white; }
     .btn-danger { background: var(--danger); color: white; }
-    .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); }
+    .btn-accent { background: var(--accent); color: white; }
+    .btn-outline { background: white; border: 1px solid var(--border); color: var(--text); }
 
     select, input[type="text"], input[type="number"] {
       padding: 8px 10px;
@@ -252,7 +253,7 @@
       border: 2px solid var(--primary);
       border-radius: 12px;
       padding: 12px 16px;
-      margin-bottom: 16px;
+      margin-bottom: 12px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -291,12 +292,68 @@
       background: var(--primary);
     }
 
+    /* Barra superior de Auto-Marcación del Jugador */
+    .auto-mark-bar {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 16px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.04);
+    }
+
+    .auto-mark-top {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .auto-mark-top input {
+      flex: 1;
+      min-width: 180px;
+    }
+
+    .quick-board-drawer {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    .player-board-75 {
+      display: grid;
+      grid-template-columns: repeat(15, 1fr);
+      gap: 3px;
+      margin-top: 8px;
+    }
+
+    @media (max-width: 600px) {
+      .player-board-75 { grid-template-columns: repeat(10, 1fr); }
+    }
+
+    .p-board-btn {
+      aspect-ratio: 1;
+      padding: 0;
+      font-size: 0.78rem;
+      font-weight: 700;
+      border-radius: 4px;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .p-board-btn.selected {
+      background: var(--accent);
+      color: white;
+      border-color: var(--accent);
+    }
+
     /* Vista Jugador y Cartones */
     .cards-container {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
       gap: 20px;
-      margin-top: 16px;
+      margin-top: 12px;
     }
 
     .bingo-card {
@@ -490,6 +547,25 @@
       <div class="mini-grid-preview" id="mini-grid-preview"></div>
     </div>
 
+    <!-- BARRA SUPERIOR PARA MARCAR BALOTAS MENCIONADAS -->
+    <div class="auto-mark-bar">
+      <div class="auto-mark-top">
+        <input type="text" id="called-numbers-input" placeholder="Escribe balotas cantadas (ej. 5, 18, 42, 61)..." onkeydown="if(event.key==='Enter') markEnteredBalls()">
+        <button class="btn-primary" onclick="markEnteredBalls()">✓ Marcar balotas</button>
+        <button class="btn-outline" onclick="toggleQuickBoard()">🔢 Tablero rápido</button>
+      </div>
+      <p id="auto-mark-feedback" style="font-size: 0.8rem; color: #64748b; margin-top: 6px;">
+        Escribe los números separados por coma o espacio, o abre el tablero rápido para marcarlos en todos tus cartones.
+      </p>
+
+      <div id="quick-board-drawer" class="quick-board-drawer hidden">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <span style="font-size: 0.85rem; font-weight: 700; color: var(--primary-dark);">Toca los números mencionados para marcarlos en tus cartones:</span>
+        </div>
+        <div class="player-board-75" id="player-quick-board"></div>
+      </div>
+    </div>
+
     <div id="player-cards" class="cards-container"></div>
 
     <div class="player-actions">
@@ -544,6 +620,9 @@
     const cardCount = parseInt(params.get('cartones')) || 1;
     const gameSeed = params.get('partida') || 'familia2026';
     const gamePattern = params.get('figura') || 'linea';
+
+    let playerSavedMarks = {};
+    let playerStorageKey = '';
 
     if (playerName) {
       initPlayerMode(playerName, Math.min(Math.max(cardCount, 1), 12), gameSeed, gamePattern);
@@ -624,8 +703,8 @@
       }
 
       const container = document.getElementById('player-cards');
-      const storageKey = `bingo_marks_${seed}_${name}`;
-      let savedMarks = JSON.parse(localStorage.getItem(storageKey) || '{}');
+      playerStorageKey = `bingo_marks_${seed}_${name}`;
+      playerSavedMarks = JSON.parse(localStorage.getItem(playerStorageKey) || '{}');
 
       for (let c = 1; c <= count; c++) {
         const cardData = generateFixedCard(`${seed}-${name}-carton-${c}`);
@@ -648,31 +727,130 @@
             const cellId = `${c}-${rIdx}-${cIdx}`;
             const cell = document.createElement('div');
             cell.className = 'cell';
+            cell.dataset.cellId = cellId;
 
             if (val === 'LIBRE') {
               cell.textContent = '★';
               cell.classList.add('free', 'marked');
             } else {
               cell.textContent = val;
-              if (savedMarks[cellId]) cell.classList.add('marked');
+              cell.dataset.number = val;
+              if (playerSavedMarks[cellId]) cell.classList.add('marked');
 
               cell.addEventListener('click', () => {
                 cell.classList.toggle('marked');
-                savedMarks[cellId] = cell.classList.contains('marked');
-                localStorage.setItem(storageKey, JSON.stringify(savedMarks));
+                playerSavedMarks[cellId] = cell.classList.contains('marked');
+                localStorage.setItem(playerStorageKey, JSON.stringify(playerSavedMarks));
+                syncQuickBoardState();
               });
             }
             gridEl.appendChild(cell);
           });
         });
       }
+
+      renderPlayerQuickBoard();
+      syncQuickBoardState();
+    }
+
+    function toggleQuickBoard() {
+      const drawer = document.getElementById('quick-board-drawer');
+      drawer.classList.toggle('hidden');
+    }
+
+    function renderPlayerQuickBoard() {
+      const board = document.getElementById('player-quick-board');
+      board.innerHTML = '';
+      for (let i = 1; i <= 75; i++) {
+        const btn = document.createElement('button');
+        btn.className = 'p-board-btn';
+        btn.textContent = i;
+        btn.dataset.num = i;
+        btn.onclick = () => toggleNumberAcrossCards(i);
+        board.appendChild(btn);
+      }
+    }
+
+    function toggleNumberAcrossCards(num) {
+      const matchingCells = document.querySelectorAll(`.cell[data-number="${num}"]`);
+      const quickBtn = document.querySelector(`.p-board-btn[data-num="${num}"]`);
+      
+      // Si el botón rápido ya está seleccionado, desmarcamos; si no, marcamos
+      const shouldMark = quickBtn ? !quickBtn.classList.contains('selected') : true;
+
+      if (quickBtn) {
+        quickBtn.classList.toggle('selected', shouldMark);
+      }
+
+      matchingCells.forEach(cell => {
+        cell.classList.toggle('marked', shouldMark);
+        playerSavedMarks[cell.dataset.cellId] = shouldMark;
+      });
+
+      localStorage.setItem(playerStorageKey, JSON.stringify(playerSavedMarks));
+    }
+
+    function markEnteredBalls() {
+      const input = document.getElementById('called-numbers-input');
+      const feedback = document.getElementById('auto-mark-feedback');
+      const rawText = input.value;
+
+      // Extraer todos los números válidos entre 1 y 75
+      const matches = rawText.match(/\d+/g);
+      if (!matches) {
+        feedback.textContent = '⚠️ Escribe al menos un número válido entre 1 y 75.';
+        feedback.style.color = 'var(--danger)';
+        return;
+      }
+
+      const validNums = [...new Set(matches.map(Number).filter(n => n >= 1 && n <= 75))];
+      if (validNums.length === 0) {
+        feedback.textContent = '⚠️ Solo se permiten balotas del 1 al 75.';
+        feedback.style.color = 'var(--danger)';
+        return;
+      }
+
+      let markedCellsCount = 0;
+      validNums.forEach(num => {
+        const cells = document.querySelectorAll(`.cell[data-number="${num}"]`);
+        cells.forEach(cell => {
+          if (!cell.classList.contains('marked')) {
+            cell.classList.add('marked');
+            playerSavedMarks[cell.dataset.cellId] = true;
+            markedCellsCount++;
+          }
+        });
+        const quickBtn = document.querySelector(`.p-board-btn[data-num="${num}"]`);
+        if (quickBtn) quickBtn.classList.add('selected');
+      });
+
+      localStorage.setItem(playerStorageKey, JSON.stringify(playerSavedMarks));
+      input.value = '';
+      feedback.style.color = 'var(--success)';
+      feedback.textContent = `✅ Procesadas ${validNums.length} balota(s). Se marcaron ${markedCellsCount} casilla(s) nueva(s) en tus cartones.`;
+    }
+
+    function syncQuickBoardState() {
+      // Resalta en el tablero rápido los números que ya están marcados en los cartones
+      document.querySelectorAll('.p-board-btn').forEach(btn => {
+        const num = btn.dataset.num;
+        const cells = document.querySelectorAll(`.cell[data-number="${num}"]`);
+        if (cells.length > 0) {
+          const allMarked = Array.from(cells).every(c => c.classList.contains('marked'));
+          btn.classList.toggle('selected', allMarked);
+        }
+      });
     }
 
     function clearPlayerMarks() {
       if (!confirm('¿Deseas borrar todas las marcas de tus cartones?')) return;
-      const storageKey = `bingo_marks_${gameSeed}_${playerName}`;
-      localStorage.removeItem(storageKey);
+      playerSavedMarks = {};
+      localStorage.removeItem(playerStorageKey);
       document.querySelectorAll('.cell:not(.free)').forEach(el => el.classList.remove('marked'));
+      document.querySelectorAll('.p-board-btn').forEach(btn => btn.classList.remove('selected'));
+      const feedback = document.getElementById('auto-mark-feedback');
+      feedback.style.color = '#64748b';
+      feedback.textContent = 'Marcas borradas. Listo para una nueva ronda.';
     }
 
     function callBingo() {
@@ -793,7 +971,6 @@
       document.getElementById('ball-letter').textContent = getLetterForNumber(last);
       document.getElementById('ball-number').textContent = last;
 
-      // Renderizar últimas 5 balotas (de la más reciente a la más antigua)
       const lastFive = calledBalls.slice(-5).reverse();
       historyContainer.innerHTML = '';
       lastFive.forEach(num => {
