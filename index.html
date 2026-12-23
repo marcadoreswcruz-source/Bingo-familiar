@@ -1055,8 +1055,9 @@
       publishBalls();
     }
 
-    // --- SINCRONIZACIÓN DE BALOTAS (servicio gratuito ntfy.sh) ---
-    const SYNC_URL = 'https://ntfy.sh/';
+    // --- SINCRONIZACIÓN DE BALOTAS (Firebase Realtime Database) ---
+    const FIREBASE_URL = 'https://bingo-familiar-672ea-default-rtdb.firebaseio.com/';
+    const ballsUrl = channel => `${FIREBASE_URL}partidas/${encodeURIComponent(channel)}.json`;
     let publishTimer = null;
     let calledSource = null;
 
@@ -1074,16 +1075,16 @@
       clearTimeout(publishTimer); // agrupa clics seguidos en un solo envío
       publishTimer = setTimeout(() => {
         const status = document.getElementById('sync-status');
-        fetch(SYNC_URL + getChannel(), { method: 'POST', body: JSON.stringify({ balls: calledBalls }) })
+        fetch(ballsUrl(getChannel()), { method: 'PUT', body: JSON.stringify({ balls: calledBalls, updated: Date.now() }) })
           .then(res => {
             if (!res.ok) throw new Error(res.status);
             status.textContent = '✅ Balotas enviadas a los jugadores';
           })
           .catch(err => {
             const code = Number(err.message);
-            const reason = code === 429 ? 'se alcanzó el límite de envíos (error 429)'
-              : code ? `el servicio respondió con el error ${code}`
-              : 'no hubo conexión con ntfy.sh';
+            const reason = code === 401 || code === 403 ? 'revisa que las reglas de Firebase estén publicadas'
+              : code ? `Firebase respondió con el error ${code}`
+              : 'no hubo conexión con Firebase';
             status.textContent = `⚠️ No se pudieron enviar las balotas: ${reason}. Canta los números en voz alta.`;
           });
       }, 800);
@@ -1110,14 +1111,16 @@
 
       status.textContent = 'Aún no han salido balotas.';
       document.getElementById('called-list').innerHTML = '';
-      calledSource = new EventSource(`${SYNC_URL}${encodeURIComponent(channel)}/sse?since=12h`);
-      calledSource.onmessage = event => {
-        try {
-          showCalledBalls(JSON.parse(JSON.parse(event.data).message).balls);
-        } catch (e) { /* mensaje ajeno al juego */ }
-      };
+      calledSource = new EventSource(ballsUrl(channel));
+      calledSource.addEventListener('put', event => {
+        const data = JSON.parse(event.data).data;
+        showCalledBalls((data && data.balls) || []); // Firebase no guarda listas vacías
+      });
+      calledSource.addEventListener('cancel', () => {
+        status.textContent = 'Firebase negó el acceso. Avisa al organizador.';
+      });
       calledSource.onerror = () => {
-        status.textContent = 'Sin conexión. Reintentando...';
+        status.textContent = 'Sin conexión. Cierra y vuelve a abrir este panel.';
       };
     }
 
