@@ -1079,8 +1079,12 @@
             if (!res.ok) throw new Error(res.status);
             status.textContent = '✅ Balotas enviadas a los jugadores';
           })
-          .catch(() => {
-            status.textContent = '⚠️ No se pudieron enviar las balotas a los jugadores. Canta los números en voz alta.';
+          .catch(err => {
+            const code = Number(err.message);
+            const reason = code === 429 ? 'se alcanzó el límite de envíos (error 429)'
+              : code ? `el servicio respondió con el error ${code}`
+              : 'no hubo conexión con ntfy.sh';
+            status.textContent = `⚠️ No se pudieron enviar las balotas: ${reason}. Canta los números en voz alta.`;
           });
       }, 800);
     }
