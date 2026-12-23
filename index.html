@@ -542,6 +542,7 @@
           <p id="balls-count" style="font-size: 0.85rem; color: #64748b; margin-bottom: 12px;">Balotas sacadas: 0 / 75</p>
           <button class="btn-primary" style="width: 100%; margin-bottom: 8px; padding: 12px;" onclick="drawBall()">Sacar Balota</button>
           <button class="btn-outline" style="width: 100%; font-size: 0.85rem;" onclick="resetCaller()">Reiniciar Tómbola</button>
+          <p id="sync-status" style="font-size: 0.8rem; color: #64748b; margin-top: 8px;"></p>
         </div>
         <div>
           <p style="font-size: 0.85rem; font-weight: 700; margin-bottom: 8px; color: #475569;">
@@ -573,6 +574,12 @@
       <p id="auto-mark-feedback" style="font-size: 0.8rem; color: #64748b; margin-top: 6px;">
         Escribe los números separados por coma o espacio, o abre el tablero rápido para marcarlos en todos tus cartones.
       </p>
+
+      <button class="btn-accent" id="btn-called" style="width: 100%; margin-top: 8px;" onclick="toggleCalledPanel()">📢 Ver balotas que han salido</button>
+      <div id="called-panel" class="quick-board-drawer hidden">
+        <p id="called-status" style="font-size: 0.85rem; font-weight: 700; margin-bottom: 8px;"></p>
+        <div id="called-list" style="display: flex; flex-wrap: wrap; gap: 6px;"></div>
+      </div>
 
       <div id="quick-board-drawer" class="quick-board-drawer hidden">
         <div style="display: flex; justify-content: space-between; align-items: center;">
@@ -640,12 +647,6 @@
     let playerSavedMarks = {};
     let playerStorageKey = '';
 
-    if (playerName) {
-      initPlayerMode(playerName, Math.min(Math.max(cardCount, 1), 12), gameSeed, gamePattern);
-    } else {
-      initOrganizerMode();
-    }
-
     // --- GENERADOR DE NÚMEROS PSEUDOALEATORIOS CON SEMILLA (CARTONES FIJOS) ---
     function hashString(str) {
       let h = 2166136261 >>> 0;
@@ -701,6 +702,10 @@
       return grid;
     }
 
+    function escapeHtml(text) {
+      return String(text).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    }
+
     // --- LÓGICA DEL JUGADOR ---
     function initPlayerMode(name, count, seed, patternKey) {
       document.getElementById('player-view').classList.remove('hidden');
@@ -727,7 +732,7 @@
         cardEl.className = 'bingo-card';
 
         cardEl.innerHTML = `
-          <div class="card-title">Cartón #${c} — ${name}</div>
+          <div class="card-title">Cartón #${c} — ${escapeHtml(name)}</div>
           <div class="card-header">
             <div>B</div><div>I</div><div>N</div><div>G</div><div>O</div>
           </div>
@@ -864,8 +869,25 @@
       feedback.textContent = 'Marcas borradas. Listo para una nueva ronda.';
     }
 
+    function hasWinningCard() {
+      let figuras = [(PATTERNS[gamePattern] || PATTERNS.linea).cells];
+      if (gamePattern === 'linea' || !PATTERNS[gamePattern]) {
+        figuras = [[0, 6, 12, 18, 24], [4, 8, 12, 16, 20]];
+        for (let i = 0; i < 5; i++) {
+          figuras.push([0, 1, 2, 3, 4].map(c => i * 5 + c));
+          figuras.push([0, 1, 2, 3, 4].map(r => r * 5 + i));
+        }
+      }
+      return Array.from(document.querySelectorAll('.card-grid')).some(grid =>
+        figuras.some(f => f.every(i => grid.children[i].classList.contains('marked'))));
+    }
+
     function callBingo() {
       const pattern = PATTERNS[gamePattern] || PATTERNS.linea;
+      if (!hasWinningCard()) {
+        alert(`Todavía no completas la figura: ${pattern.title}.`);
+        return;
+      }
       document.getElementById('bingo-message').textContent = `¡${playerName} ha cantado BINGO (${pattern.title})! Avisa al organizador para verificar tus números.`;
       document.getElementById('bingo-modal').style.display = 'flex';
     }
@@ -900,6 +922,7 @@
       generateAllLinks();
       renderMasterBoard();
       updateLastBallDisplay();
+      if (calledBalls.length) publishBalls();
     }
 
     function addPlayerRow(name = '', cards = 2) {
@@ -907,7 +930,7 @@
       const row = document.createElement('div');
       row.className = 'player-row';
       row.innerHTML = `
-        <input type="text" class="p-name" placeholder="Nombre del familiar" value="${name}" oninput="generateAllLinks()">
+        <input type="text" class="p-name" placeholder="Nombre del familiar" value="${escapeHtml(name)}" oninput="generateAllLinks()">
         <input type="number" class="p-cards" min="1" max="12" value="${cards}" title="Cantidad de cartones" oninput="generateAllLinks()">
         <button class="btn-danger" style="padding: 8px 10px;" onclick="this.parentElement.remove(); generateAllLinks();">✕</button>
         <div class="link-box">
@@ -927,10 +950,10 @@
 
       rows.forEach((row, idx) => {
         const nameInput = row.querySelector('.p-name').value.trim() || `Jugador ${idx + 1}`;
-        const cardsInput = parseInt(row.querySelector('.p-cards').value) || 1;
+        const cardsInput = Math.min(Math.max(parseInt(row.querySelector('.p-cards').value) || 1, 1), 12);
         configToSave.push({ name: nameInput, cards: cardsInput });
 
-        const url = `${baseUrl}?jugador=${encodeURIComponent(nameInput)}&cartones=${cardsInput}&figura=${pattern}&partida=${encodeURIComponent(seed)}`;
+        const url = `${baseUrl}?jugador=${encodeURIComponent(nameInput)}&cartones=${cardsInput}&figura=${pattern}&partida=${encodeURIComponent(seed)}&canal=${getChannel()}`;
         row.querySelector('.p-link').value = url;
       });
 
@@ -965,6 +988,7 @@
       localStorage.setItem('bingo_called_balls', JSON.stringify(calledBalls));
       renderMasterBoard();
       updateLastBallDisplay();
+      publishBalls();
     }
 
     function renderMasterBoard() {
@@ -1019,6 +1043,7 @@
       localStorage.setItem('bingo_called_balls', JSON.stringify(calledBalls));
       renderMasterBoard();
       updateLastBallDisplay();
+      publishBalls();
     }
 
     function resetCaller() {
@@ -1027,6 +1052,94 @@
       localStorage.removeItem('bingo_called_balls');
       renderMasterBoard();
       updateLastBallDisplay();
+      publishBalls();
+    }
+
+    // --- SINCRONIZACIÓN DE BALOTAS (servicio gratuito ntfy.sh) ---
+    const SYNC_URL = 'https://ntfy.sh/';
+    let publishTimer = null;
+    let calledSource = null;
+
+    function getChannel() {
+      let channel = localStorage.getItem('bingo_channel');
+      if (!channel) {
+        const random = Array.from(crypto.getRandomValues(new Uint32Array(3)), n => n.toString(36)).join('');
+        channel = `bingo-${random}`;
+        localStorage.setItem('bingo_channel', channel);
+      }
+      return channel;
+    }
+
+    function publishBalls() {
+      clearTimeout(publishTimer); // agrupa clics seguidos en un solo envío
+      publishTimer = setTimeout(() => {
+        const status = document.getElementById('sync-status');
+        fetch(SYNC_URL + getChannel(), { method: 'POST', body: JSON.stringify({ balls: calledBalls }) })
+          .then(res => {
+            if (!res.ok) throw new Error(res.status);
+            status.textContent = '✅ Balotas enviadas a los jugadores';
+          })
+          .catch(() => {
+            status.textContent = '⚠️ No se pudieron enviar las balotas a los jugadores. Canta los números en voz alta.';
+          });
+      }, 800);
+    }
+
+    function toggleCalledPanel() {
+      const panel = document.getElementById('called-panel');
+      const button = document.getElementById('btn-called');
+      const open = !panel.classList.toggle('hidden');
+      button.textContent = open ? 'Ocultar balotas' : '📢 Ver balotas que han salido';
+
+      if (!open) {
+        if (calledSource) calledSource.close();
+        calledSource = null;
+        return;
+      }
+
+      const status = document.getElementById('called-status');
+      const channel = params.get('canal');
+      if (!channel) {
+        status.textContent = 'Este enlace es antiguo. Pide uno nuevo al organizador.';
+        return;
+      }
+
+      status.textContent = 'Aún no han salido balotas.';
+      document.getElementById('called-list').innerHTML = '';
+      calledSource = new EventSource(`${SYNC_URL}${encodeURIComponent(channel)}/sse?since=12h`);
+      calledSource.onmessage = event => {
+        try {
+          showCalledBalls(JSON.parse(JSON.parse(event.data).message).balls);
+        } catch (e) { /* mensaje ajeno al juego */ }
+      };
+      calledSource.onerror = () => {
+        status.textContent = 'Sin conexión. Reintentando...';
+      };
+    }
+
+    function showCalledBalls(balls) {
+      const valid = balls.filter(n => Number.isInteger(n) && n >= 1 && n <= 75);
+      const last = valid[valid.length - 1];
+      document.getElementById('called-status').textContent = valid.length
+        ? `Han salido ${valid.length}. Última: ${getLetterForNumber(last)}${last}`
+        : 'Aún no han salido balotas.';
+      const list = document.getElementById('called-list');
+      list.innerHTML = '';
+      [...valid].sort((a, b) => a - b).forEach(num => {
+        const ball = document.createElement('div');
+        ball.className = 'mini-ball';
+        if (num === last) ball.style.cssText = 'background: var(--accent); border-color: var(--accent); color: white;';
+        else ball.style.cssText = 'background: white; border-color: var(--primary); color: var(--primary-dark);';
+        ball.textContent = `${getLetterForNumber(num)}${num}`;
+        list.appendChild(ball);
+      });
+    }
+
+    // --- ARRANQUE (al final, cuando todo ya está declarado) ---
+    if (playerName) {
+      initPlayerMode(playerName, Math.min(Math.max(cardCount, 1), 12), gameSeed, gamePattern);
+    } else {
+      initOrganizerMode();
     }
   </script>
 </body>
